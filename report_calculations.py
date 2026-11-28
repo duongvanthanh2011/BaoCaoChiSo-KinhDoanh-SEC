@@ -88,7 +88,10 @@ from report_1_schema import (
     TOTAL_FIELD as R1_TOTAL, BASE_FIELD as R1_BASE, ASSIGNED_IDS, INVALID_IDS,
     BILL_RELATION_IDS,
     RATIO_SPECS as R1_RATIOS, COUNT_FIELDS as R1_COUNTS,
+    CTD_SPECS as R1_CTD_SPECS, CTD_COUNT_FIELDS as R1_CTD_COUNTS,
+    CTD_ALL_COLUMNS as R1_CTD_ALL_COLUMNS,
     count_field as r1_count_field, calculate_percentages as r1_percentages,
+    calculate_ratio_percentages as r1_ratio_percentages,
     TRIAL_DEPOSIT_FIELD, TRIAL_DEPOSIT_RATIO_FIELD, TRIAL_DEPOSIT_VISIBLE_FIELD,
     OTHER_DEPOSIT_FIELD, TRIAL_STUDENT_RATIO_FIELD, ADDITIONAL_BILL_FIELD,
     DATA_ORDER_FIELD, ACTUAL_ORDER_RATIO_FIELD,
@@ -179,6 +182,7 @@ def get_cached_base_reports(
                 normalized_tvts1_manager_ids,
                 department_filter_active,
             ),
+            compute_report_1_ctd(filtered),
         )
         cached = {'key': key, 'results': results}
         st.session_state['_base_reports_cache'] = cached
@@ -214,10 +218,8 @@ def add_indicator_columns(df_filtered):
     return df_filtered
 
 
-def compute_report_1(df_filtered):
-    """Đếm theo relation_id, giữ nguyên nhóm đợt/phòng ban/cố vấn."""
-    if df_filtered.empty:
-        return pd.DataFrame(columns=R1_ALL_COLUMNS)
+def _compute_report_1_group_counts(df_filtered, ratio_specs, count_fields):
+    """Đếm tổng data, data hợp lệ và các chỉ số theo relation_id cho Báo cáo 1."""
     if 'relation_id' not in df_filtered.columns:
         raise ValueError('Dữ liệu thiếu relation_id. Vui lòng tải lại dữ liệu Getfly.')
 
@@ -225,10 +227,22 @@ def compute_report_1(df_filtered):
     counts = df_filtered[R1_GROUP_COLUMNS].copy()
     counts[R1_TOTAL] = relation_ids.isin(ASSIGNED_IDS).astype(int)
     counts[R1_BASE] = (relation_ids.isin(ASSIGNED_IDS) & ~relation_ids.isin(INVALID_IDS)).astype(int)
-    for field, ids, *_ in R1_RATIOS:
+    for field, ids, *_ in ratio_specs:
         counts[r1_count_field(field)] = relation_ids.isin(ids).astype(int)
-    result = counts.groupby(R1_GROUP_COLUMNS, dropna=False)[R1_COUNTS].sum().reset_index()
-    result['Thời gian xuất data'] = st.session_state.get('fetch_time') or format_fetch_time()
+    result = counts.groupby(R1_GROUP_COLUMNS, dropna=False)[count_fields].sum().reset_index()
+    try:
+        fetch_time = st.session_state.get('fetch_time') or format_fetch_time()
+    except Exception:
+        fetch_time = format_fetch_time()
+    result['Thời gian xuất data'] = fetch_time
+    return result
+
+
+def compute_report_1(df_filtered):
+    """Đếm theo relation_id, giữ nguyên nhóm đợt/phòng ban/cố vấn."""
+    if df_filtered.empty:
+        return pd.DataFrame(columns=R1_ALL_COLUMNS)
+    result = _compute_report_1_group_counts(df_filtered, R1_RATIOS, R1_COUNTS)
     result[TRIAL_DEPOSIT_FIELD] = 0
     result[OTHER_DEPOSIT_FIELD] = 0
     result[DATA_ORDER_FIELD] = 0
@@ -238,6 +252,14 @@ def compute_report_1(df_filtered):
     result[ACTUAL_ORDER_RATIO_FIELD] = None
     result[TRIAL_DEPOSIT_VISIBLE_FIELD] = False
     return r1_percentages(result)[R1_ALL_COLUMNS]
+
+
+def compute_report_1_ctd(df_filtered):
+    """Tổng hợp chỉ số L2 - CTĐ1 (id 39) và L3 - CTĐ2 (id 58) theo cấu trúc Báo cáo 1."""
+    if df_filtered.empty:
+        return pd.DataFrame(columns=R1_CTD_ALL_COLUMNS)
+    result = _compute_report_1_group_counts(df_filtered, R1_CTD_SPECS, R1_CTD_COUNTS)
+    return r1_ratio_percentages(result, R1_CTD_SPECS)[R1_CTD_ALL_COLUMNS]
 
 
 def expand_weighted_sources(
@@ -435,6 +457,22 @@ def aggregate_report_1_rows(
         row[TRIAL_DEPOSIT_VISIBLE_FIELD] = False
 
     return r1_percentages(pd.DataFrame([row])).iloc[0].to_dict()
+
+
+def aggregate_report_1_ctd_rows(group, time_val='', dot_label='', advisor_label=''):
+    """Cộng số lượng L2 - CTĐ1 và L3 - CTĐ2 trước, tính lại tỷ lệ trên tổng hợp lệ sau."""
+    row = {
+        field: int(pd.to_numeric(group[field], errors='coerce').fillna(0).sum())
+        if not group.empty and field in group.columns else 0
+        for field in R1_CTD_COUNTS
+    }
+    row.update({
+        'Thời gian xuất data': time_val,
+        'ĐỢT HỌC THỬ': dot_label,
+        'Phòng ban': '',
+        'Người phụ trách': advisor_label,
+    })
+    return r1_ratio_percentages(pd.DataFrame([row]), R1_CTD_SPECS).iloc[0].to_dict()
 
 
 def compute_report_1_tvts1(df_filtered, tvts1_manager_ids=(), department_filter_active=False):

@@ -13,11 +13,13 @@ Re-export các hàm từ report_calculations để tương thích ngược với
 
 import streamlit as st
 import pandas as pd
+import altair as alt
 from st_aggrid.grid_options_builder import GridOptionsBuilder
 
 # Import các phần từ các module con
 from report_utils import (
     configure_report1_grid_columns,
+    configure_report1_ctd_grid_columns,
     configure_report2_grid_columns,
     configure_report3_grid_columns,
     REPORT_3_GRID_CUSTOM_CSS,
@@ -51,6 +53,7 @@ from report_calculations import (
     compute_report_6,
     prepare_excel_report_1,
     aggregate_report_1_rows,
+    aggregate_report_1_ctd_rows,
     prepare_excel_report_2,
     prepare_excel_report_3,
     prepare_excel_report_4,
@@ -71,7 +74,10 @@ from report_5_schema import (
     REPORT_5_CHANNEL_TOTAL,
     REPORT_5_CHANNEL_DATA_KHONG_GOI,
     REPORT_5_TC_ROWS,
+    REPORT_5_AGE_GROUPS,
     FIELD_TIME,
+    age_data_field,
+    age_bill_field,
 )
 
 REPORT_1_HEADER_NOTES = {
@@ -83,6 +89,10 @@ REPORT_1_HEADER_NOTES = {
     'Tiềm năng sau học thử': 'L7 đến L10',
     'Đã cọc chốt': 'L8 đến L10',
     'Data sai số, sai đối tượng, SEC từ chối, TĐKTC': 'L13 đến L16',
+}
+REPORT_1_CTD_HEADER_NOTES = {
+    'L2 - CTĐ1': 'id: 39 (L2 - CTĐ1)',
+    'L3 - CTĐ2': 'id: 58 (L3 - CTĐ2)',
 }
 REPORT_1_NOTE_ROW_MARKER = '_r1_header_note_row'
 
@@ -139,6 +149,7 @@ def render_report_1(
     tvts1_result=None,
     tvts1_filter_active=False,
     tvts1_department_ids=(),
+    ctd_result=None,
 ):
     """Hiển thị các chỉ tiêu CRM theo đợt, phòng ban và cố vấn."""
     if repository is None:
@@ -224,6 +235,36 @@ def render_report_1(
     if pinned_total_row is not None:
         pinned_rows.insert(0, pinned_total_row)
     render_aggrid_report(df_to_show, gb, pinned_rows, f"grid_report_1_v9_{manual_hash}")
+
+    if isinstance(ctd_result, pd.DataFrame):
+        st.markdown("#### Tổng hợp L2 - CTĐ1 & L3 - CTĐ2")
+        st.caption(
+            "Tổng hợp số lượng và tỷ lệ trạng thái L2 - CTĐ1 (id: 39) và L3 - CTĐ2 (id: 58) "
+            "trên Tổng data đã chia (trừ sai số, sai đối tượng)."
+        )
+        if ctd_result.empty:
+            st.info("Không có dữ liệu L2 - CTĐ1 & L3 - CTĐ2 trong phạm vi đang chọn.")
+        else:
+            ctd_to_show = ctd_result.copy()
+            gb_ctd = GridOptionsBuilder.from_dataframe(ctd_to_show)
+            gb_ctd.configure_column("ĐỢT HỌC THỬ", rowGroup=True, hide=True)
+            gb_ctd.configure_column("Phòng ban", rowGroup=True, hide=True)
+            gb_ctd.configure_column("Thời gian xuất data", width=140, pinned="left")
+            gb_ctd.configure_column("Người phụ trách", width=160, pinned="left")
+            configure_report1_ctd_grid_columns(gb_ctd)
+
+            ctd_pinned_rows = [{
+                REPORT_1_NOTE_ROW_MARKER: True,
+                'Thời gian xuất data': 'Ghi chú',
+                **REPORT_1_CTD_HEADER_NOTES,
+            }]
+            ctd_pinned_total_row = aggregate_report_1_ctd_rows(
+                ctd_to_show,
+                ctd_to_show['Thời gian xuất data'].iloc[0],
+                advisor_label='📊 TỔNG DATA XUẤT RA',
+            )
+            ctd_pinned_rows.insert(0, ctd_pinned_total_row)
+            render_aggrid_report(ctd_to_show, gb_ctd, ctd_pinned_rows, "grid_report_1_ctd_v2")
 
     # TVTS 1 là bảng riêng để không bị cộng vào group footer/tổng của Báo cáo 1 chính.
     has_tvts1_data = isinstance(tvts1_result, pd.DataFrame) and not tvts1_result.empty
@@ -568,6 +609,107 @@ def render_report_4(results_4):
         )
 
 
+def build_report_5_chart_data(df):
+    """Tổng hợp số lượng trước khi tính tỉ lệ để biểu đồ khớp dòng tổng của BC5."""
+    if df is None or df.empty:
+        return pd.DataFrame(columns=["Nhóm tuổi", "Data hợp lệ", "Bills", "Tỉ lệ chốt (%)"])
+
+    total = aggregate_report_5_rows(df, "", "TỔNG CỘNG")
+    rows = []
+    for group in REPORT_5_AGE_GROUPS:
+        data = float(total[age_data_field(group)])
+        bills = float(total[age_bill_field(group)])
+        rows.append({
+            "Nhóm tuổi": group,
+            "Data hợp lệ": data,
+            "Bills": bills,
+            "Tỉ lệ chốt (%)": round(bills / data * 100, 2) if data > 0 else 0.0,
+        })
+    return pd.DataFrame(rows)
+
+
+def render_report_5_chart(tables):
+    """Hai biểu đồ tương tác theo tuổi dùng chung phạm vi dữ liệu BC5."""
+    channels = {
+        "Tổng Facebook + Google": REPORT_5_CHANNEL_TOTAL,
+        "Facebook": REPORT_5_CHANNEL_FACEBOOK,
+        "Google": REPORT_5_CHANNEL_GOOGLE,
+        "Facebook – Data Không Gọi": REPORT_5_CHANNEL_DATA_KHONG_GOI,
+    }
+    available = {label: key for label, key in channels.items()
+                 if tables.get(key) is not None and not tables[key].empty}
+    if not available:
+        return
+
+    st.markdown("#### Tổng quan theo nhóm tuổi")
+    selected = st.selectbox("Phạm vi", list(available), key="report_5_chart_channel")
+    chart = build_report_5_chart_data(tables[available[selected]])
+    if chart["Data hợp lệ"].sum() <= 0:
+        st.info("Chưa có Data hợp lệ để vẽ biểu đồ cho phạm vi này.")
+        return
+
+    short_names = (
+        "HS cấp 3", "Phụ huynh cấp 2–3", "Sinh viên",
+        "Đi làm 22–35", "Đi làm 36–50", "Khác",
+    )
+    chart = chart.copy()
+    chart["Nhóm ngắn"] = short_names
+    count_data = chart.melt(
+        id_vars=["Nhóm tuổi", "Nhóm ngắn"],
+        value_vars=["Data hợp lệ", "Bills"],
+        var_name="Chỉ số", value_name="Giá trị",
+    )
+    count_data["Giá trị nhãn"] = count_data["Giá trị"].map(
+        lambda value: f"{value:,.2f}".rstrip("0").rstrip(".")
+    )
+    count_base = alt.Chart(count_data)
+    count_chart = alt.layer(
+        count_base.mark_bar(size=13, cornerRadiusEnd=3),
+        count_base.mark_text(align="left", baseline="middle", dx=4, fontSize=9)
+            .encode(text="Giá trị nhãn:N"),
+    ).encode(
+        x=alt.X("Giá trị:Q", title=None,
+                scale=alt.Scale(domain=[0, max(1, float(count_data["Giá trị"].max()) * 1.3)]),
+                axis=alt.Axis(grid=False, tickCount=4)),
+        y=alt.Y("Nhóm ngắn:N", sort=list(short_names), title=None,
+                axis=alt.Axis(labelLimit=125)),
+        yOffset=alt.YOffset("Chỉ số:N", sort=["Data hợp lệ", "Bills"]),
+        color=alt.Color("Chỉ số:N", sort=["Data hợp lệ", "Bills"],
+                        scale=alt.Scale(domain=["Data hợp lệ", "Bills"],
+                                        range=["#3182CE", "#E69F00"]),
+                        legend=alt.Legend(orient="top", direction="horizontal", title=None)),
+        tooltip=[alt.Tooltip("Nhóm tuổi:N"), alt.Tooltip("Chỉ số:N"),
+                 alt.Tooltip("Giá trị:Q", format=",.2f")],
+    ).properties(height=240, title="Data hợp lệ và Bills")
+
+    chart["Giá trị nhãn"] = chart["Tỉ lệ chốt (%)"].map(lambda value: f"{value:g}%")
+    rate_base = alt.Chart(chart)
+    rate_chart = alt.layer(
+        rate_base.mark_bar(size=23, cornerRadiusEnd=4, color="#2E8B57"),
+        rate_base.mark_text(align="left", baseline="middle", dx=5, fontSize=10)
+            .encode(text="Giá trị nhãn:N"),
+    ).encode(
+        x=alt.X("Tỉ lệ chốt (%):Q", title=None,
+                scale=alt.Scale(domain=[0, max(1, float(chart["Tỉ lệ chốt (%)"].max()) * 1.25)]),
+                axis=alt.Axis(grid=False, tickCount=4)),
+        y=alt.Y("Nhóm ngắn:N", sort=list(short_names), title=None,
+                axis=alt.Axis(labels=False, ticks=False)),
+        tooltip=[
+            alt.Tooltip("Nhóm tuổi:N"),
+            alt.Tooltip("Data hợp lệ:Q", format=",.2f"),
+            alt.Tooltip("Bills:Q", format=",.2f"),
+            alt.Tooltip("Tỉ lệ chốt (%):Q", format=".2f"),
+        ],
+    ).properties(height=240, title="Tỉ lệ chốt")
+
+    count_col, rate_col = st.columns([1.3, 1])
+    with count_col:
+        st.altair_chart(count_chart, width="stretch")
+    with rate_col:
+        st.altair_chart(rate_chart, width="stretch")
+    st.caption("Rê chuột để xem đủ số liệu. Tỉ lệ chốt = Bills / Data hợp lệ; Data Không Gọi được xem riêng.")
+
+
 def render_report_5(results_5, selected_sessions=None, repository=None):
     """
     Hiển thị Báo cáo 5: Truyền Thông (Facebook & Google × Độ Tuổi).
@@ -678,6 +820,8 @@ def render_report_5(results_5, selected_sessions=None, repository=None):
     if all_empty:
         st.warning("⚠️ Không có dữ liệu để hiển thị.")
         return
+
+    render_report_5_chart(enriched_tables)
 
     for title, df, key, include_costs in tables_config:
         st.markdown(title)

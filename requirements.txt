@@ -2,6 +2,7 @@
 # single horizontally scrollable row in this app's deployment, unlike the
 # tested local UI where selected departments wrap onto multiple lines.
 streamlit==1.58.0
+altair>=5,<7
 pandas
 openpyxl
 matplotlib

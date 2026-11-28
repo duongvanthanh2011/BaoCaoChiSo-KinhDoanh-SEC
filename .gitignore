@@ -8,3 +8,4 @@
 *.sql
 *.md
 /tests/*
+!/tests/test_report_5_chart.py

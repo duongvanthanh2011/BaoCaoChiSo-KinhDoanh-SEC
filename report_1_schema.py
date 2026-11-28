@@ -1,6 +1,6 @@
 """Trạng thái, công thức và ngưỡng KPI dùng riêng cho Báo cáo 1."""
 
-REPORT_1_SCHEMA_VERSION = 9
+REPORT_1_SCHEMA_VERSION = 11
 GROUP_COLUMNS = ['ĐỢT HỌC THỬ', 'Phòng ban', 'Người phụ trách']
 IDENTITY_COLUMNS = ['Thời gian xuất data', *GROUP_COLUMNS]
 TOTAL_FIELD = 'Tổng data đã chia'
@@ -31,6 +31,18 @@ KPI_HEADERS = {
 }
 KPI_HEADERS[ERROR_FIELD] = f'{ERROR_FIELD}/ Tổng data đã chia'
 KPI_HEADERS[NEGATIVE_ATTITUDE_FIELD] = f'{NEGATIVE_ATTITUDE_FIELD} / {TOTAL_FIELD}'
+
+# Bảng tổng hợp riêng cho 2 trạng thái chưa trao đổi (L2 - CTĐ1, L3 - CTĐ2).
+CTD1_FIELD = 'L2 - CTĐ1'
+CTD2_FIELD = 'L3 - CTĐ2'
+CTD_SPECS = (
+    (CTD1_FIELD, (39,), None, None, None, None),
+    (CTD2_FIELD, (58,), None, None, None, None),
+)
+CTD_HEADERS = {
+    field: f'{field}/ Tổng data chia trừ sai số, sai đối tượng'
+    for field, *_ in CTD_SPECS
+}
 
 # Cột nhập tay và cột tỷ lệ tổng cọc theo đợt học thử
 TRIAL_DEPOSIT_FIELD = 'Tổng cọc'
@@ -73,6 +85,9 @@ ALL_COLUMNS = [
     DATA_ORDER_FIELD,
     TRIAL_DEPOSIT_VISIBLE_FIELD,
 ]
+CTD_COUNT_FIELDS = [BASE_FIELD, *(count_field(s[0]) for s in CTD_SPECS)]
+CTD_DISPLAY_COLUMNS = [*IDENTITY_COLUMNS, *(s[0] for s in CTD_SPECS)]
+CTD_ALL_COLUMNS = [*CTD_DISPLAY_COLUMNS, BASE_FIELD, *(count_field(s[0]) for s in CTD_SPECS)]
 
 
 def kpi_denominator(field):
@@ -110,11 +125,17 @@ def kpi_color_tooltip(target, low, high, direction):
     return f'Mục tiêu: {target}; Xanh: {green}; Vàng: {yellow}; Đỏ: {red}'
 
 
-def calculate_percentages(frame):
-    """Tỷ lệ 0..100; không có mẫu số hợp lệ thì để trống, không đánh giá KPI."""
-    for field, *_ in RATIO_SPECS:
+def calculate_ratio_percentages(frame, ratio_specs):
+    """Tỷ lệ 0..100 theo danh sách specs; không có mẫu số hợp lệ thì để trống."""
+    for field, *_ in ratio_specs:
         denominator = frame[kpi_denominator(field)].where(frame[kpi_denominator(field)] > 0)
         frame[field] = frame[count_field(field)] / denominator * 100
+    return frame
+
+
+def calculate_percentages(frame):
+    """Tỷ lệ 0..100; không có mẫu số hợp lệ thì để trống, không đánh giá KPI."""
+    calculate_ratio_percentages(frame, RATIO_SPECS)
     # Không còn L1 là đạt, kể cả nhóm không có data hợp lệ.
     field = KPI_SPECS[0][0]
     frame.loc[frame[count_field(field)] == 0, field] = 0.0

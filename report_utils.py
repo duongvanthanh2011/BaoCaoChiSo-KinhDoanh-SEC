@@ -15,6 +15,7 @@ from st_aggrid.shared import JsCode
 from report_1_schema import (
     TOTAL_FIELD as R1_TOTAL, BASE_FIELD as R1_BASE,
     KPI_SPECS as R1_KPIS, RATIO_SPECS as R1_RATIOS,
+    CTD_SPECS as R1_CTD_SPECS, CTD_HEADERS as R1_CTD_HEADERS,
     count_field as r1_count_field,
     KPI_HEADERS as R1_KPI_HEADERS, kpi_denominator as r1_kpi_denominator,
     TRIAL_DEPOSIT_FIELD, TRIAL_DEPOSIT_RATIO_FIELD, TRIAL_DEPOSIT_VISIBLE_FIELD,
@@ -788,16 +789,16 @@ def _report_1_color_style(low, high, direction):
         .replace('__RED__', json.dumps(f"#{KPI_COLOR_HEX['red']}")))
 
 
-def configure_report1_grid_columns(gb):
-    """Cấu hình các cột hiển thị cho Báo cáo 1."""
+def _configure_report1_ratio_columns(
+    gb,
+    ratio_specs,
+    headers_map,
+    bold_note_parts=None,
+    show_base_columns=True,
+):
+    """Cấu hình cột tổng (hoặc ẩn mẫu số) và các cột tỷ lệ dùng chung cho Báo cáo 1."""
     note_row_marker = '_r1_header_note_row'
-    bold_note_parts = {
-        R1_TOTAL: ('*',),
-        'Đang trao đổi': ('L4',),
-        'Tiềm năng trước học thử': ('L5', 'L7'),
-        'Đã cọc chốt': ('L8+L9+L10',),
-        'Data sai số, sai đối tượng, SEC từ chối, TĐKTC': ('L13+L14+L15+L16',),
-    }
+    bold_note_parts = bold_note_parts or {}
     note_renderer = JsCode("""
     class CellRenderer {
         init(params) {
@@ -841,13 +842,16 @@ def configure_report1_grid_columns(gb):
     """.replace('NOTE_ROW_MARKER', json.dumps(note_row_marker))
         .replace('BOLD_PARTS', json.dumps(bold_note_parts, ensure_ascii=False)))
     gb.configure_default_column(wrapHeaderText=True, autoHeaderHeight=True)
-    for field in (R1_TOTAL, R1_BASE):
-        gb.configure_column(
-            field, aggFunc='sum', width=150, cellDataType=False,
-            wrapText=True, autoHeight=True,
-            **({'cellRenderer': note_renderer} if field in bold_note_parts else {}),
-        )
-    for field, _, target, low, high, direction in R1_RATIOS:
+    if show_base_columns:
+        for field in (R1_TOTAL, R1_BASE):
+            gb.configure_column(
+                field, aggFunc='sum', width=150, cellDataType=False,
+                wrapText=True, autoHeight=True,
+                **({'cellRenderer': note_renderer} if field in bold_note_parts else {}),
+            )
+    else:
+        gb.configure_column(R1_BASE, aggFunc='sum', hide=True, suppressColumnsToolPanel=True)
+    for field, _, target, low, high, direction in ratio_specs:
         numerator = r1_count_field(field)
         denominator = r1_kpi_denominator(field)
         gb.configure_column(numerator, aggFunc='sum', hide=True, suppressColumnsToolPanel=True)
@@ -882,7 +886,7 @@ def configure_report1_grid_columns(gb):
         """.replace('NUMERATOR', json.dumps(numerator))
             .replace('NOTE_ROW_MARKER', json.dumps(note_row_marker)))
         options = dict(valueGetter=getter, valueFormatter=formatter,
-                       headerName=R1_KPI_HEADERS[field], width=160,
+                       headerName=headers_map[field], width=160,
                        wrapText=True, autoHeight=True)
         if field in bold_note_parts:
             options['cellRenderer'] = note_renderer
@@ -890,6 +894,18 @@ def configure_report1_grid_columns(gb):
             options.update(cellStyle=_report_1_color_style(low, high, direction),
                            headerTooltip=kpi_color_tooltip(target, low, high, direction))
         gb.configure_column(field, **options)
+
+
+def configure_report1_grid_columns(gb):
+    """Cấu hình các cột hiển thị cho Báo cáo 1."""
+    bold_note_parts = {
+        R1_TOTAL: ('*',),
+        'Đang trao đổi': ('L4',),
+        'Tiềm năng trước học thử': ('L5', 'L7'),
+        'Đã cọc chốt': ('L8+L9+L10',),
+        'Data sai số, sai đối tượng, SEC từ chối, TĐKTC': ('L13+L14+L15+L16',),
+    }
+    _configure_report1_ratio_columns(gb, R1_RATIOS, R1_KPI_HEADERS, bold_note_parts)
 
     # Các cột nhập tay (ẩn khỏi bảng, chỉ dùng để tổng hợp theo đợt).
     for field in (TRIAL_DEPOSIT_FIELD, OTHER_DEPOSIT_FIELD, DATA_ORDER_FIELD):
@@ -1018,6 +1034,21 @@ def configure_report1_grid_columns(gb):
     )
 
     configure_dot_order_ratio(gb, R1_TOTAL)
+
+
+def configure_report1_ctd_grid_columns(gb):
+    """Cấu hình các cột hiển thị cho bảng L2 - CTĐ1 & L3 - CTĐ2 trong Báo cáo 1."""
+    bold_note_parts = {
+        'L2 - CTĐ1': ('id: 39',),
+        'L3 - CTĐ2': ('id: 58',),
+    }
+    _configure_report1_ratio_columns(
+        gb,
+        R1_CTD_SPECS,
+        R1_CTD_HEADERS,
+        bold_note_parts,
+        show_base_columns=False,
+    )
 
 
 def configure_report2_grid_columns(gb, count_cols=None):
