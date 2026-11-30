@@ -1,6 +1,6 @@
 """Trạng thái, công thức và ngưỡng KPI dùng riêng cho Báo cáo 1."""
 
-REPORT_1_SCHEMA_VERSION = 11
+REPORT_1_SCHEMA_VERSION = 12
 GROUP_COLUMNS = ['ĐỢT HỌC THỬ', 'Phòng ban', 'Người phụ trách']
 IDENTITY_COLUMNS = ['Thời gian xuất data', *GROUP_COLUMNS]
 TOTAL_FIELD = 'Tổng data đã chia'
@@ -51,7 +51,7 @@ OTHER_DEPOSIT_FIELD = 'Tổng cọc khác'
 TRIAL_STUDENT_RATIO_FIELD = 'Tổng cọc học thử/Tổng data đã chia (trừ sai số, sai đối tượng)'
 ADDITIONAL_BILL_FIELD = 'Số lượng bill thu thêm'
 DATA_ORDER_FIELD = 'Data order'
-ACTUAL_ORDER_RATIO_FIELD = 'Tỷ lệ data thực tế/data order'
+ACTUAL_ORDER_RATIO_FIELD = 'Tỉ lệ Data net/Data order'
 TRIAL_DEPOSIT_VISIBLE_FIELD = '_r1_show_trial_deposit'
 TRIAL_DEPOSIT_COLOR_SPEC = ('>18%', 16, 18, 'higher')
 KPI_HEADERS[TRIAL_DEPOSIT_RATIO_FIELD] = TRIAL_DEPOSIT_RATIO_FIELD

@@ -443,8 +443,7 @@ def aggregate_report_1_rows(
             (other_coc + closed_count) / base_val * 100 if base_val > 0 else None
         )
         row[ADDITIONAL_BILL_FIELD] = closed_count - (total_coc - other_coc)
-        total_data = row.get(R1_TOTAL, 0)
-        row[ACTUAL_ORDER_RATIO_FIELD] = total_data / data_order * 100 if data_order > 0 else 0.0
+        row[ACTUAL_ORDER_RATIO_FIELD] = base_val / data_order * 100 if data_order > 0 else 0.0
         row[TRIAL_DEPOSIT_VISIBLE_FIELD] = True
     else:
         row[TRIAL_DEPOSIT_FIELD] = 0

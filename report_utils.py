@@ -323,10 +323,13 @@ function(params) {
 """)
 
 
-def configure_dot_order_ratio(gb, total_field):
-    """Dùng chung cột data thực tế/order cho Báo cáo 1 và 2."""
+REPORT_2_ORDER_RATIO_FIELD = 'Tỷ lệ data thực tế/data order'
+
+
+def configure_dot_order_ratio(gb, total_field, ratio_field=REPORT_2_ORDER_RATIO_FIELD):
+    """Dùng chung cột tỷ lệ data/order cho Báo cáo 1 và 2."""
     gb.configure_column(
-        ACTUAL_ORDER_RATIO_FIELD, valueGetter=dot_order_ratio_getter(total_field),
+        ratio_field, valueGetter=dot_order_ratio_getter(total_field),
         cellStyle=style_pct_r2_full, valueFormatter=pct_formatter, width=160,
     )
 
@@ -717,9 +720,17 @@ function(params) {
 # HÀM TIỆN ÍCH DÙNG CHUNG CHO BẢNG AGGRID
 # ==========================================
 
+def _order_ratio_legend_row(field_label):
+    return (
+        f'<tr><td>{escape(field_label)}</td>'
+        '<td><span class="legend-swatch green"></span>95% đến 105%</td>'
+        '<td>-</td>'
+        '<td><span class="legend-swatch red"></span>&lt; 95% hoặc &gt; 105%</td></tr>'
+    )
+
+
 def render_report_color_legend(report_number):
     """Hiển thị bảng chú giải các ngưỡng màu KPI của Báo cáo 1 hoặc 2."""
-    order_ratio_legend = f'<tr><td>{escape(ACTUAL_ORDER_RATIO_FIELD)}</td><td><span class="legend-swatch green"></span>95% đến 105%</td><td>-</td><td><span class="legend-swatch red"></span>&lt; 95% hoặc &gt; 105%</td></tr>'
     if report_number == 1:
         legend_rows = []
         legend_specs = [
@@ -736,11 +747,11 @@ def render_report_color_legend(report_number):
             legend_rows.append(
                 f'<tr><td>{escape(field)} — Mục tiêu: {escape(str(target))}</td>{cells}</tr>'
             )
-        legend_rows.append(order_ratio_legend)
+        legend_rows.append(_order_ratio_legend_row(ACTUAL_ORDER_RATIO_FIELD))
         rows = ''.join(legend_rows)
         title = "📝 Ghi chú màu KPI - Báo cáo 1"
     elif report_number == 2:
-        rows = order_ratio_legend
+        rows = _order_ratio_legend_row(REPORT_2_ORDER_RATIO_FIELD)
         title = "📝 Ghi chú màu KPI - Báo cáo 2"
     else:
         raise ValueError("report_number chỉ hỗ trợ 1 hoặc 2")
@@ -1033,7 +1044,7 @@ def configure_report1_grid_columns(gb):
         width=150,
     )
 
-    configure_dot_order_ratio(gb, R1_TOTAL)
+    configure_dot_order_ratio(gb, R1_BASE, ACTUAL_ORDER_RATIO_FIELD)
 
 
 def configure_report1_ctd_grid_columns(gb):

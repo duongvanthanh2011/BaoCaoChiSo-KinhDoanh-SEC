@@ -164,7 +164,7 @@ def render_report_1(
         "Chưa gọi CVHT vẫn đạt nếu không còn L1. "
         "Tổng cọc học thử = Tổng cọc khác + số lượng Đã cọc chốt; "
         "bill thu thêm = Đã cọc chốt - (Tổng cọc - Tổng cọc khác); "
-        "Tỷ lệ data thực tế/data order = Tổng data đã chia / Data order."
+        "Tỉ lệ Data net/Data order = Tổng data đã chia (trừ sai số, sai đối tượng) / Data order."
     )
     df_to_show = result.copy()
     unique_dots = sorted(df_to_show['ĐỢT HỌC THỬ'].unique().tolist()) if not df_to_show.empty else []
@@ -234,7 +234,36 @@ def render_report_1(
     pinned_rows = [note_row]
     if pinned_total_row is not None:
         pinned_rows.insert(0, pinned_total_row)
-    render_aggrid_report(df_to_show, gb, pinned_rows, f"grid_report_1_v9_{manual_hash}")
+    render_aggrid_report(df_to_show, gb, pinned_rows, f"grid_report_1_v10_{manual_hash}")
+
+    # TVTS 1 là bảng riêng để không bị cộng vào group footer/tổng của Báo cáo 1 chính.
+    has_tvts1_data = isinstance(tvts1_result, pd.DataFrame) and not tvts1_result.empty
+    if tvts1_filter_active:
+        st.markdown("#### Tổng hợp TVTS 1")
+        if not tvts1_department_ids:
+            st.info("Không có phòng ban TVTS 1 trong bộ lọc phòng ban đã chọn.")
+        elif not has_tvts1_data:
+            st.info("Không có dữ liệu TVTS 1 trong phạm vi phòng ban và đợt học thử đang chọn.")
+        else:
+            st.caption(
+                "Tổng hợp các phòng ban TVTS 1 trong bộ lọc đang chọn."
+            )
+            tvts1_to_show = tvts1_result.copy()
+            gb_tvts1 = GridOptionsBuilder.from_dataframe(tvts1_to_show)
+            gb_tvts1.configure_column("Thời gian xuất data", width=140, pinned="left")
+            gb_tvts1.configure_column("ĐỢT HỌC THỬ", width=190, pinned="left")
+            gb_tvts1.configure_column("Phòng ban", width=105, pinned="left")
+            gb_tvts1.configure_column("Người phụ trách", width=260, pinned="left")
+            configure_report1_grid_columns(gb_tvts1)
+            for field in (
+                TRIAL_DEPOSIT_RATIO_FIELD, TRIAL_STUDENT_RATIO_FIELD, ADDITIONAL_BILL_FIELD,
+                ACTUAL_ORDER_RATIO_FIELD,
+            ):
+                gb_tvts1.configure_column(field, hide=True)
+            render_aggrid_report(
+                tvts1_to_show, gb_tvts1, [note_row],
+                f"grid_report_1_tvts1_v10_{manual_hash}",
+            )
 
     if isinstance(ctd_result, pd.DataFrame):
         st.markdown("#### Tổng hợp L2 - CTĐ1 & L3 - CTĐ2")
@@ -265,35 +294,6 @@ def render_report_1(
             )
             ctd_pinned_rows.insert(0, ctd_pinned_total_row)
             render_aggrid_report(ctd_to_show, gb_ctd, ctd_pinned_rows, "grid_report_1_ctd_v2")
-
-    # TVTS 1 là bảng riêng để không bị cộng vào group footer/tổng của Báo cáo 1 chính.
-    has_tvts1_data = isinstance(tvts1_result, pd.DataFrame) and not tvts1_result.empty
-    if tvts1_filter_active:
-        st.markdown("#### Tổng hợp TVTS 1")
-        if not tvts1_department_ids:
-            st.info("Không có phòng ban TVTS 1 trong bộ lọc phòng ban đã chọn.")
-        elif not has_tvts1_data:
-            st.info("Không có dữ liệu TVTS 1 trong phạm vi phòng ban và đợt học thử đang chọn.")
-        else:
-            st.caption(
-                "Tổng hợp các phòng ban TVTS 1 trong bộ lọc đang chọn."
-            )
-            tvts1_to_show = tvts1_result.copy()
-            gb_tvts1 = GridOptionsBuilder.from_dataframe(tvts1_to_show)
-            gb_tvts1.configure_column("Thời gian xuất data", width=140, pinned="left")
-            gb_tvts1.configure_column("ĐỢT HỌC THỬ", width=190, pinned="left")
-            gb_tvts1.configure_column("Phòng ban", width=105, pinned="left")
-            gb_tvts1.configure_column("Người phụ trách", width=260, pinned="left")
-            configure_report1_grid_columns(gb_tvts1)
-            for field in (
-                TRIAL_DEPOSIT_RATIO_FIELD, TRIAL_STUDENT_RATIO_FIELD, ADDITIONAL_BILL_FIELD,
-                ACTUAL_ORDER_RATIO_FIELD,
-            ):
-                gb_tvts1.configure_column(field, hide=True)
-            render_aggrid_report(
-                tvts1_to_show, gb_tvts1, [note_row],
-                f"grid_report_1_tvts1_v9_{manual_hash}",
-            )
 
     df_excel = prepare_excel_report_1(df_to_show)
     if has_tvts1_data:
