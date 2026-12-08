@@ -122,7 +122,7 @@ def expand_source_ids(selected_sources, all_sources_list):
     return src_ids
 
 
-def build_filtering_conditions(manager_ids, src_ids, type_ids, date_range):
+def build_filtering_conditions(manager_ids, src_ids, type_ids, date_range, *, trial_date=None):
     """
     Xây dựng bộ lọc cho API (cấu trúc "filtering" theo docs của Getfly).
 
@@ -131,6 +131,7 @@ def build_filtering_conditions(manager_ids, src_ids, type_ids, date_range):
         src_ids: List ID nguồn đã mở rộng
         type_ids: List ID nhóm khách hàng
         date_range: Tuple/list (start_date, end_date)
+        trial_date: Ngày đợt học thử, ưu tiên thay cho khoảng ngày tạo
 
     Returns:
         dict: Filtering conditions cho API
@@ -146,7 +147,9 @@ def build_filtering_conditions(manager_ids, src_ids, type_ids, date_range):
     if type_ids:
         filtering_conditions["account_type:in"] = type_ids
 
-    if len(date_range) == 2:
+    if trial_date is not None:
+        filtering_conditions["custom_field.dot_hoc_thu:eq"] = str(convert_date_to_timestamp(trial_date))
+    elif len(date_range) == 2:
         start_timestamp = convert_date_to_timestamp(date_range[0], is_end_of_day=False)
         end_timestamp = convert_date_to_timestamp(date_range[1], is_end_of_day=True)
 

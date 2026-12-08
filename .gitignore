@@ -9,3 +9,4 @@
 *.md
 /tests/*
 !/tests/test_report_5_chart.py
+!/tests/test_trial_load_filter.py

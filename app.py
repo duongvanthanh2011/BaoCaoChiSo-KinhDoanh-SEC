@@ -65,7 +65,7 @@ if not API_KEY:
 # HÀM TIỆN ÍCH: TÍNH HASH BỘ LỌC
 # ==========================================
 
-def compute_fetch_key(selected_departments, selected_sources, selected_types, date_range):
+def compute_fetch_key(selected_departments, selected_sources, selected_types, date_range, trial_date):
     """
     Tính hash key từ bộ lọc để xác định liệu dữ liệu đã tải có trùng với yêu cầu mới.
     Nếu key giống → skip API fetch, dùng dữ liệu đã có.
@@ -74,8 +74,12 @@ def compute_fetch_key(selected_departments, selected_sources, selected_types, da
         dept_ids = sorted([str(x.get("dept_id", "")) for x in selected_departments])
         src_ids = sorted([str(x.get("id", "")) for x in selected_sources])
         type_ids = sorted([str(x.get("id", "")) for x in selected_types])
-        date_str = str(date_range)
-        composite = json.dumps({"dept": dept_ids, "src": src_ids, "type": type_ids, "date": date_str}, sort_keys=True)
+        filters = {"dept": dept_ids, "src": src_ids, "type": type_ids}
+        if trial_date is None:
+            filters["date"] = str(date_range)
+        else:
+            filters["trial_date"] = trial_date.isoformat()
+        composite = json.dumps(filters, sort_keys=True)
         return hashlib.md5(composite.encode()).hexdigest()
     except Exception:
         return ""
@@ -94,8 +98,8 @@ account_sources_options = sorted(account_sources_list, key=lambda x: x.get("lft"
 users_options = sorted(users_list, key=lambda x: x.get("contact_name") or "")
 department_options = build_department_options(users_list)
 
-# Tạo form để người dùng điền thông số trước khi gọi API
-with st.form("api_filter_form"):
+# Các bộ lọc cập nhật ngay trên giao diện. Chỉ tải dữ liệu khi bấm nút.
+with st.container(border=True):
     col1, col2 = st.columns(2)
 
     with col1:
@@ -105,9 +109,21 @@ with st.form("api_filter_form"):
             format_func=lambda x: x["dept_name"],
             help="Chọn một hoặc nhiều phòng ban. Để trống để tải tất cả."
         )
+        trial_date = st.date_input(
+            "Ngày đợt học thử",
+            value=None,
+            format="DD/MM/YYYY",
+            key="trial_date",
+            help="Khi chọn đợt học thử, hệ thống bỏ qua khoảng ngày tạo.",
+        )
         today = get_vn_now().date()
         first_day_of_month = today.replace(day=1)
-        date_range = st.date_input("Khoảng ngày tạo (Created_at)", [first_day_of_month, today])
+        date_range = st.date_input(
+            "Khoảng ngày tạo (Created_at)",
+            [first_day_of_month, today],
+            key="created_date_range",
+            disabled=trial_date is not None,
+        )
 
     with col2:
         selected_sources = st.multiselect(
@@ -125,7 +141,7 @@ with st.form("api_filter_form"):
 
     # Vô hiệu hóa nút submit khi đang loading — ngăn nhấn nhiều lần
     is_currently_loading = st.session_state.get("is_loading", False)
-    submitted = st.form_submit_button(
+    submitted = st.button(
         "🚀 Tải dữ liệu & Tạo báo cáo",
         disabled=is_currently_loading
     )
@@ -143,7 +159,9 @@ if submitted and not is_currently_loading:
         st.stop()
 
     # Tính hash key của bộ lọc hiện tại
-    current_fetch_key = compute_fetch_key(selected_departments, selected_sources, selected_types, date_range)
+    current_fetch_key = compute_fetch_key(
+        selected_departments, selected_sources, selected_types, date_range, trial_date
+    )
     last_fetch_key = st.session_state.get("last_fetch_key", "")
     tvts1_departments = [
         item for item in selected_departments
@@ -170,7 +188,7 @@ if submitted and not is_currently_loading:
             manager_ids = build_user_ids_by_departments(selected_departments, users_list)
 
             filtering_conditions = build_filtering_conditions(
-                manager_ids, src_ids, type_ids, date_range
+                manager_ids, src_ids, type_ids, date_range, trial_date=trial_date
             )
 
             # 2.2. Gọi API lấy dữ liệu (với progress bar real-time & retry)
