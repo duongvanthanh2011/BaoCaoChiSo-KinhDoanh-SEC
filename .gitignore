@@ -10,3 +10,4 @@
 /tests/*
 !/tests/test_report_5_chart.py
 !/tests/test_trial_load_filter.py
+!/tests/test_report_1_ctd_excel.py

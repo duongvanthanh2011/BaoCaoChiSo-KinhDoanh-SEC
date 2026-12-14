@@ -52,6 +52,7 @@ from report_calculations import (
     compute_report_5,
     compute_report_6,
     prepare_excel_report_1,
+    prepare_excel_report_1_ctd,
     aggregate_report_1_rows,
     aggregate_report_1_ctd_rows,
     prepare_excel_report_2,
@@ -296,15 +297,16 @@ def render_report_1(
             render_aggrid_report(ctd_to_show, gb_ctd, ctd_pinned_rows, "grid_report_1_ctd_v2")
 
     df_excel = prepare_excel_report_1(df_to_show)
+    excel_sheets = [('BC_Dot_Nguoi_Phu_Trach', df_excel)]
     if has_tvts1_data:
         # Giữ đủ schema để bộ xuất Excel loại các cột kỹ thuật đúng cách.
         # Tỷ lệ Tổng cọc của TVTS 1 để trống vì số nhập thuộc toàn bộ đợt.
-        tvts1_excel = tvts1_result.copy()
+        excel_sheets.append(('BC1_TVTS1', tvts1_result.copy()))
+    if isinstance(ctd_result, pd.DataFrame) and not ctd_result.empty:
+        excel_sheets.append(('BC1_L2_CTD1_L3_CTD2', prepare_excel_report_1_ctd(ctd_result)))
+    if len(excel_sheets) > 1:
         render_excel_download_multi_sheets(
-            [
-                ('BC_Dot_Nguoi_Phu_Trach', df_excel),
-                ('BC1_TVTS1', tvts1_excel),
-            ],
+            excel_sheets,
             file_name='Bao_cao_Dot_Nguoi_Phu_Trach.xlsx',
             button_label='📥 Tải xuống Báo cáo 1 (Excel)',
         )

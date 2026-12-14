@@ -505,27 +505,39 @@ def compute_report_1_tvts1(df_filtered, tvts1_manager_ids=(), department_filter_
     return pd.DataFrame([total_row])[detail_rows.columns]
 
 
-def prepare_excel_report_1(df_edited):
-    """Xuất các chỉ tiêu, tổng theo phòng ban, đợt và toàn bộ dữ liệu."""
+def _prepare_excel_report_1(df_edited, columns, aggregate_fn, **total_kwargs):
+    """Dùng chung cấu trúc tổng phòng ban, đợt và toàn bộ cho các bảng BC1."""
     if df_edited.empty:
-        return df_edited[R1_ALL_COLUMNS].copy()
+        return df_edited[columns].copy()
     parts = []
     for dot, dot_rows in df_edited.groupby('ĐỢT HỌC THỬ', sort=False, dropna=False):
         time_val = dot_rows['Thời gian xuất data'].iloc[0]
         for department, dept_rows in dot_rows.groupby('Phòng ban', sort=False, dropna=False):
             parts.append(dept_rows)
-            subtotal = aggregate_report_1_rows(dept_rows, time_val, dot, 'TỔNG PHÒNG BAN')
+            subtotal = aggregate_fn(dept_rows, time_val, dot, 'TỔNG PHÒNG BAN')
             subtotal['Phòng ban'] = department
             parts.append(pd.DataFrame([subtotal]))
-        parts.append(pd.DataFrame([aggregate_report_1_rows(
-            dot_rows, time_val, f'TỔNG {dot}', show_trial_deposit=True,
+        parts.append(pd.DataFrame([aggregate_fn(
+            dot_rows, time_val, f'TỔNG {dot}', **total_kwargs,
         )]))
-    parts.append(pd.DataFrame([aggregate_report_1_rows(
+    parts.append(pd.DataFrame([aggregate_fn(
         df_edited, df_edited['Thời gian xuất data'].iloc[0], 'TỔNG CỘNG',
-        show_trial_deposit=True,
+        **total_kwargs,
     )]))
     # Giữ tử số đến bước định dạng Excel để hiển thị số lượng cùng tỷ lệ.
-    return pd.concat(parts, ignore_index=True)[R1_ALL_COLUMNS]
+    return pd.concat(parts, ignore_index=True)[columns]
+
+
+def prepare_excel_report_1(df_edited):
+    """Xuất các chỉ tiêu, tổng theo phòng ban, đợt và toàn bộ dữ liệu."""
+    return _prepare_excel_report_1(
+        df_edited, R1_ALL_COLUMNS, aggregate_report_1_rows, show_trial_deposit=True,
+    )
+
+
+def prepare_excel_report_1_ctd(df_ctd):
+    """Xuất bảng L2 - CTĐ1 & L3 - CTĐ2 với tỷ lệ tính lại tại mỗi cấp tổng."""
+    return _prepare_excel_report_1(df_ctd, R1_CTD_ALL_COLUMNS, aggregate_report_1_ctd_rows)
 
 
 def calculate_report_2_average_metrics(df_rows, dot_manual_df=None):
