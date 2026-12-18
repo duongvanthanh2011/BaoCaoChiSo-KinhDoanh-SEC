@@ -88,10 +88,7 @@ from report_1_schema import (
     TOTAL_FIELD as R1_TOTAL, BASE_FIELD as R1_BASE, ASSIGNED_IDS, INVALID_IDS,
     BILL_RELATION_IDS,
     RATIO_SPECS as R1_RATIOS, COUNT_FIELDS as R1_COUNTS,
-    CTD_SPECS as R1_CTD_SPECS, CTD_COUNT_FIELDS as R1_CTD_COUNTS,
-    CTD_ALL_COLUMNS as R1_CTD_ALL_COLUMNS,
     count_field as r1_count_field, calculate_percentages as r1_percentages,
-    calculate_ratio_percentages as r1_ratio_percentages,
     TRIAL_DEPOSIT_FIELD, TRIAL_DEPOSIT_RATIO_FIELD, TRIAL_DEPOSIT_VISIBLE_FIELD,
     OTHER_DEPOSIT_FIELD, TRIAL_STUDENT_RATIO_FIELD, ADDITIONAL_BILL_FIELD,
     DATA_ORDER_FIELD, ACTUAL_ORDER_RATIO_FIELD,
@@ -182,7 +179,6 @@ def get_cached_base_reports(
                 normalized_tvts1_manager_ids,
                 department_filter_active,
             ),
-            compute_report_1_ctd(filtered),
         )
         cached = {'key': key, 'results': results}
         st.session_state['_base_reports_cache'] = cached
@@ -218,7 +214,7 @@ def add_indicator_columns(df_filtered):
     return df_filtered
 
 
-def _compute_report_1_group_counts(df_filtered, ratio_specs, count_fields):
+def _compute_report_1_group_counts(df_filtered):
     """Đếm tổng data, data hợp lệ và các chỉ số theo relation_id cho Báo cáo 1."""
     if 'relation_id' not in df_filtered.columns:
         raise ValueError('Dữ liệu thiếu relation_id. Vui lòng tải lại dữ liệu Getfly.')
@@ -227,9 +223,9 @@ def _compute_report_1_group_counts(df_filtered, ratio_specs, count_fields):
     counts = df_filtered[R1_GROUP_COLUMNS].copy()
     counts[R1_TOTAL] = relation_ids.isin(ASSIGNED_IDS).astype(int)
     counts[R1_BASE] = (relation_ids.isin(ASSIGNED_IDS) & ~relation_ids.isin(INVALID_IDS)).astype(int)
-    for field, ids, *_ in ratio_specs:
+    for field, ids, *_ in R1_RATIOS:
         counts[r1_count_field(field)] = relation_ids.isin(ids).astype(int)
-    result = counts.groupby(R1_GROUP_COLUMNS, dropna=False)[count_fields].sum().reset_index()
+    result = counts.groupby(R1_GROUP_COLUMNS, dropna=False)[R1_COUNTS].sum().reset_index()
     try:
         fetch_time = st.session_state.get('fetch_time') or format_fetch_time()
     except Exception:
@@ -242,7 +238,7 @@ def compute_report_1(df_filtered):
     """Đếm theo relation_id, giữ nguyên nhóm đợt/phòng ban/cố vấn."""
     if df_filtered.empty:
         return pd.DataFrame(columns=R1_ALL_COLUMNS)
-    result = _compute_report_1_group_counts(df_filtered, R1_RATIOS, R1_COUNTS)
+    result = _compute_report_1_group_counts(df_filtered)
     result[TRIAL_DEPOSIT_FIELD] = 0
     result[OTHER_DEPOSIT_FIELD] = 0
     result[DATA_ORDER_FIELD] = 0
@@ -252,14 +248,6 @@ def compute_report_1(df_filtered):
     result[ACTUAL_ORDER_RATIO_FIELD] = None
     result[TRIAL_DEPOSIT_VISIBLE_FIELD] = False
     return r1_percentages(result)[R1_ALL_COLUMNS]
-
-
-def compute_report_1_ctd(df_filtered):
-    """Tổng hợp chỉ số L2 - CTĐ1 (id 39) và L3 - CTĐ2 (id 58) theo cấu trúc Báo cáo 1."""
-    if df_filtered.empty:
-        return pd.DataFrame(columns=R1_CTD_ALL_COLUMNS)
-    result = _compute_report_1_group_counts(df_filtered, R1_CTD_SPECS, R1_CTD_COUNTS)
-    return r1_ratio_percentages(result, R1_CTD_SPECS)[R1_CTD_ALL_COLUMNS]
 
 
 def expand_weighted_sources(
@@ -458,22 +446,6 @@ def aggregate_report_1_rows(
     return r1_percentages(pd.DataFrame([row])).iloc[0].to_dict()
 
 
-def aggregate_report_1_ctd_rows(group, time_val='', dot_label='', advisor_label=''):
-    """Cộng số lượng L2 - CTĐ1 và L3 - CTĐ2 trước, tính lại tỷ lệ trên tổng hợp lệ sau."""
-    row = {
-        field: int(pd.to_numeric(group[field], errors='coerce').fillna(0).sum())
-        if not group.empty and field in group.columns else 0
-        for field in R1_CTD_COUNTS
-    }
-    row.update({
-        'Thời gian xuất data': time_val,
-        'ĐỢT HỌC THỬ': dot_label,
-        'Phòng ban': '',
-        'Người phụ trách': advisor_label,
-    })
-    return r1_ratio_percentages(pd.DataFrame([row]), R1_CTD_SPECS).iloc[0].to_dict()
-
-
 def compute_report_1_tvts1(df_filtered, tvts1_manager_ids=(), department_filter_active=False):
     """Tổng hợp riêng TVTS 1 theo account_manager của các dept_id được chọn."""
     empty = pd.DataFrame(columns=compute_report_1(pd.DataFrame()).columns)
@@ -505,39 +477,27 @@ def compute_report_1_tvts1(df_filtered, tvts1_manager_ids=(), department_filter_
     return pd.DataFrame([total_row])[detail_rows.columns]
 
 
-def _prepare_excel_report_1(df_edited, columns, aggregate_fn, **total_kwargs):
-    """Dùng chung cấu trúc tổng phòng ban, đợt và toàn bộ cho các bảng BC1."""
+def prepare_excel_report_1(df_edited):
+    """Xuất các chỉ tiêu, tổng theo phòng ban, đợt và toàn bộ dữ liệu."""
     if df_edited.empty:
-        return df_edited[columns].copy()
+        return df_edited[R1_ALL_COLUMNS].copy()
     parts = []
     for dot, dot_rows in df_edited.groupby('ĐỢT HỌC THỬ', sort=False, dropna=False):
         time_val = dot_rows['Thời gian xuất data'].iloc[0]
         for department, dept_rows in dot_rows.groupby('Phòng ban', sort=False, dropna=False):
             parts.append(dept_rows)
-            subtotal = aggregate_fn(dept_rows, time_val, dot, 'TỔNG PHÒNG BAN')
+            subtotal = aggregate_report_1_rows(dept_rows, time_val, dot, 'TỔNG PHÒNG BAN')
             subtotal['Phòng ban'] = department
             parts.append(pd.DataFrame([subtotal]))
-        parts.append(pd.DataFrame([aggregate_fn(
-            dot_rows, time_val, f'TỔNG {dot}', **total_kwargs,
+        parts.append(pd.DataFrame([aggregate_report_1_rows(
+            dot_rows, time_val, f'TỔNG {dot}', show_trial_deposit=True,
         )]))
-    parts.append(pd.DataFrame([aggregate_fn(
+    parts.append(pd.DataFrame([aggregate_report_1_rows(
         df_edited, df_edited['Thời gian xuất data'].iloc[0], 'TỔNG CỘNG',
-        **total_kwargs,
+        show_trial_deposit=True,
     )]))
     # Giữ tử số đến bước định dạng Excel để hiển thị số lượng cùng tỷ lệ.
-    return pd.concat(parts, ignore_index=True)[columns]
-
-
-def prepare_excel_report_1(df_edited):
-    """Xuất các chỉ tiêu, tổng theo phòng ban, đợt và toàn bộ dữ liệu."""
-    return _prepare_excel_report_1(
-        df_edited, R1_ALL_COLUMNS, aggregate_report_1_rows, show_trial_deposit=True,
-    )
-
-
-def prepare_excel_report_1_ctd(df_ctd):
-    """Xuất bảng L2 - CTĐ1 & L3 - CTĐ2 với tỷ lệ tính lại tại mỗi cấp tổng."""
-    return _prepare_excel_report_1(df_ctd, R1_CTD_ALL_COLUMNS, aggregate_report_1_ctd_rows)
+    return pd.concat(parts, ignore_index=True)[R1_ALL_COLUMNS]
 
 
 def calculate_report_2_average_metrics(df_rows, dot_manual_df=None):

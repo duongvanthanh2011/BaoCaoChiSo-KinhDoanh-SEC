@@ -250,7 +250,7 @@ if st.session_state["raw_df"] is not None:
 
     # Cache riêng từng phiên, làm mới khi tải CRM hoặc đổi đợt.
     with st.spinner("Đang tự động xử lý các luồng báo cáo..."):
-        result, result_2, result_3, result_4, result_5, result_6, result_1_tvts1, result_1_ctd = get_cached_base_reports(
+        result, result_2, result_3, result_4, result_5, result_6, result_1_tvts1 = get_cached_base_reports(
             df_raw,
             selected_sessions,
             st.session_state.get("raw_revision", 0),
@@ -279,7 +279,6 @@ if st.session_state["raw_df"] is not None:
             tvts1_result=result_1_tvts1,
             tvts1_filter_active=st.session_state.get("loaded_department_filter_active", False),
             tvts1_department_ids=st.session_state.get("loaded_tvts1_department_ids", ()),
-            ctd_result=result_1_ctd,
         )
 
     with tab2:

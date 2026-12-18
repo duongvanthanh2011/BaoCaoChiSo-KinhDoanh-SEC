@@ -19,7 +19,6 @@ from st_aggrid.grid_options_builder import GridOptionsBuilder
 # Import các phần từ các module con
 from report_utils import (
     configure_report1_grid_columns,
-    configure_report1_ctd_grid_columns,
     configure_report2_grid_columns,
     configure_report3_grid_columns,
     REPORT_3_GRID_CUSTOM_CSS,
@@ -52,9 +51,7 @@ from report_calculations import (
     compute_report_5,
     compute_report_6,
     prepare_excel_report_1,
-    prepare_excel_report_1_ctd,
     aggregate_report_1_rows,
-    aggregate_report_1_ctd_rows,
     prepare_excel_report_2,
     prepare_excel_report_3,
     prepare_excel_report_4,
@@ -85,15 +82,13 @@ REPORT_1_HEADER_NOTES = {
     'Tổng data đã chia': 'L1 đến L17',
     'Tổng data đã chia (trừ sai số, sai đối tượng)': 'Tổng data đã chia - L14 - L15',
     'Chưa gọi CVHT': 'Không còn data tồn ở L1',
+    'L2 - CTĐ1': 'id: 39 (L2 - CTĐ1)',
+    'L3 - CTĐ2': 'id: 58 (L3 - CTĐ2)',
     'Đang trao đổi': 'L4 đến L10',
     'Tiềm năng trước học thử': 'L5 đến L10',
     'Tiềm năng sau học thử': 'L7 đến L10',
     'Đã cọc chốt': 'L8 đến L10',
     'Data sai số, sai đối tượng, SEC từ chối, TĐKTC': 'L13 đến L16',
-}
-REPORT_1_CTD_HEADER_NOTES = {
-    'L2 - CTĐ1': 'id: 39 (L2 - CTĐ1)',
-    'L3 - CTĐ2': 'id: 58 (L3 - CTĐ2)',
 }
 REPORT_1_NOTE_ROW_MARKER = '_r1_header_note_row'
 
@@ -150,7 +145,6 @@ def render_report_1(
     tvts1_result=None,
     tvts1_filter_active=False,
     tvts1_department_ids=(),
-    ctd_result=None,
 ):
     """Hiển thị các chỉ tiêu CRM theo đợt, phòng ban và cố vấn."""
     if repository is None:
@@ -161,8 +155,8 @@ def render_report_1(
         "Tổng data đã chia gồm L1–L17 và L1.1, không gồm L0. "
         "KPI sai số/TĐKTC và thái độ k tích cực dùng Tổng data đã chia; "
         "các KPI còn lại dùng tổng sau khi trừ L14, L15. "
-        "Mỗi KPI hiển thị Số lượng (Tỷ lệ%). Mẫu số bằng 0: tỷ lệ hiển thị —; "
-        "Chưa gọi CVHT vẫn đạt nếu không còn L1. "
+        "Mỗi KPI hiển thị Số lượng (Tỷ lệ%). Khi mẫu số bằng 0, tỷ lệ hiển thị —, "
+        "riêng Chưa gọi CVHT và L2 - CTĐ1 vẫn hiển thị 0% nếu số lượng bằng 0. "
         "Tổng cọc học thử = Tổng cọc khác + số lượng Đã cọc chốt; "
         "bill thu thêm = Đã cọc chốt - (Tổng cọc - Tổng cọc khác); "
         "Tỉ lệ Data net/Data order = Tổng data đã chia (trừ sai số, sai đối tượng) / Data order."
@@ -235,7 +229,7 @@ def render_report_1(
     pinned_rows = [note_row]
     if pinned_total_row is not None:
         pinned_rows.insert(0, pinned_total_row)
-    render_aggrid_report(df_to_show, gb, pinned_rows, f"grid_report_1_v10_{manual_hash}")
+    render_aggrid_report(df_to_show, gb, pinned_rows, f"grid_report_1_v11_{manual_hash}")
 
     # TVTS 1 là bảng riêng để không bị cộng vào group footer/tổng của Báo cáo 1 chính.
     has_tvts1_data = isinstance(tvts1_result, pd.DataFrame) and not tvts1_result.empty
@@ -263,38 +257,8 @@ def render_report_1(
                 gb_tvts1.configure_column(field, hide=True)
             render_aggrid_report(
                 tvts1_to_show, gb_tvts1, [note_row],
-                f"grid_report_1_tvts1_v10_{manual_hash}",
+                f"grid_report_1_tvts1_v11_{manual_hash}",
             )
-
-    if isinstance(ctd_result, pd.DataFrame):
-        st.markdown("#### Tổng hợp L2 - CTĐ1 & L3 - CTĐ2")
-        st.caption(
-            "Tổng hợp số lượng và tỷ lệ trạng thái L2 - CTĐ1 (id: 39) và L3 - CTĐ2 (id: 58) "
-            "trên Tổng data đã chia (trừ sai số, sai đối tượng)."
-        )
-        if ctd_result.empty:
-            st.info("Không có dữ liệu L2 - CTĐ1 & L3 - CTĐ2 trong phạm vi đang chọn.")
-        else:
-            ctd_to_show = ctd_result.copy()
-            gb_ctd = GridOptionsBuilder.from_dataframe(ctd_to_show)
-            gb_ctd.configure_column("ĐỢT HỌC THỬ", rowGroup=True, hide=True)
-            gb_ctd.configure_column("Phòng ban", rowGroup=True, hide=True)
-            gb_ctd.configure_column("Thời gian xuất data", width=140, pinned="left")
-            gb_ctd.configure_column("Người phụ trách", width=160, pinned="left")
-            configure_report1_ctd_grid_columns(gb_ctd)
-
-            ctd_pinned_rows = [{
-                REPORT_1_NOTE_ROW_MARKER: True,
-                'Thời gian xuất data': 'Ghi chú',
-                **REPORT_1_CTD_HEADER_NOTES,
-            }]
-            ctd_pinned_total_row = aggregate_report_1_ctd_rows(
-                ctd_to_show,
-                ctd_to_show['Thời gian xuất data'].iloc[0],
-                advisor_label='📊 TỔNG DATA XUẤT RA',
-            )
-            ctd_pinned_rows.insert(0, ctd_pinned_total_row)
-            render_aggrid_report(ctd_to_show, gb_ctd, ctd_pinned_rows, "grid_report_1_ctd_v2")
 
     df_excel = prepare_excel_report_1(df_to_show)
     excel_sheets = [('BC_Dot_Nguoi_Phu_Trach', df_excel)]
@@ -302,8 +266,6 @@ def render_report_1(
         # Giữ đủ schema để bộ xuất Excel loại các cột kỹ thuật đúng cách.
         # Tỷ lệ Tổng cọc của TVTS 1 để trống vì số nhập thuộc toàn bộ đợt.
         excel_sheets.append(('BC1_TVTS1', tvts1_result.copy()))
-    if isinstance(ctd_result, pd.DataFrame) and not ctd_result.empty:
-        excel_sheets.append(('BC1_L2_CTD1_L3_CTD2', prepare_excel_report_1_ctd(ctd_result)))
     if len(excel_sheets) > 1:
         render_excel_download_multi_sheets(
             excel_sheets,
